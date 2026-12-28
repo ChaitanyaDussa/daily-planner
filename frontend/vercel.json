@@ -1,1 +1,1 @@
-{ "rewrites": [{ "source": "/api/:path*", "destination": "https://YOUR-BACKEND.onrender.com/api/:path*" }] }
+{ "rewrites": [{ "source": "/api/:path*", "destination": "https://daily-planner-3kon.onrender.com/api/:path*" }] }
