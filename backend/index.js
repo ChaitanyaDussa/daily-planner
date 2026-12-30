@@ -43,6 +43,14 @@ function report(tasks) {
   return { today, days, streak, overdue };
 }
 
+async function logDay(email, tasks) {
+  const { today, streak } = report(tasks);
+  const mine = tasks.filter(t => t.Date === today);
+  const done = mine.filter(t => t.Status === 'Done').length;
+  await sheet({ action: 'log', item: { Date: today, User_Email: email, Total_Tasks: mine.length, Completed: done,
+    Pending: mine.length - done, Completion_Percent: mine.length ? Math.round(done * 100 / mine.length) : 0, Streak: streak } });
+}
+
 const app = express();
 app.use(express.json(), cookieParser());
 const codes = new Map();
@@ -93,8 +101,7 @@ app.post('/api/cron', async (req, res) => {
       const done = mine.filter(t => t.Status === 'Done').length;
       await send(u.Email, morning ? 'Your tasks for today' : `Today: ${done}/${mine.length} done`,
         `${await quote()}\n\nPending:\n${open.map(t => '- ' + t.Task).join('\n') || 'Nothing pending.'}\n\nStreak: ${streak} day(s)`);
-      if (evening) await sheet({ action: 'log', item: { Date: today, User_Email: u.Email, Total_Tasks: mine.length, Completed: done,
-        Pending: mine.length - done, Completion_Percent: mine.length ? Math.round(done * 100 / mine.length) : 0, Streak: streak } });
+      if (evening) await logDay(u.Email, tasks);
     }
   res.json({ ok: true });
 });
@@ -113,15 +120,19 @@ app.get('/api/dashboard', async (req, res) => {
 app.post('/api/:tab', async (req, res) => {
   const tab = { tasks: 'Tasks', topics: 'Topics' }[req.params.tab];
   if (!tab) return res.sendStatus(404);
-  const { id, title, date, priority, status } = req.body;
+  const { id, title, date, priority, status, notes = '' } = req.body;
   if (id) {
-    await sheet({ action: 'update', tab, email: req.email, id, item: { Status: status, Completed_On: status === 'Done' ? ymd(new Date()) : '' } });
+    const item = {};
+    if (status) Object.assign(item, { Status: status, Completed_On: status === 'Done' ? ymd(new Date()) : '' });
+    if (req.body.notes !== undefined) item.Notes = notes;
+    await sheet({ action: 'update', tab, email: req.email, id, item });
   } else {
     if (!title?.trim()) return res.status(400).json({ error: 'Type a title first.' });
-    const item = { Priority: priority, Status: 'Not Started',
+    const item = { Priority: priority, Status: 'Not Started', Notes: notes,
       ...(tab === 'Tasks' ? { Task: title, Date: date } : { Topic: title, Target_Date: date }) };
     await sheet({ action: 'add', tab, email: req.email, item });
   }
+  if (tab === 'Tasks') await list(req.email, 'Tasks').then(t => logDay(req.email, t)).catch(e => console.error('Log failed:', e.message));
   res.json({ ok: true });
 });
 
